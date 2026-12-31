@@ -6,6 +6,7 @@ Async version of CogniacConnection using httpx.AsyncClient and async/await.
 Copyright (C) 2016 Cogniac Corporation.
 """
 
+import contextlib
 import logging
 import os
 import re
@@ -303,18 +304,32 @@ class AsyncCogniacConnection(object):
     # Streaming
     # ------------------------------------------------------------------
 
-    def _stream(self, method, url, timeout=None):
-        """Return an httpx async stream context manager for large downloads.
+    @contextlib.asynccontextmanager
+    async def _stream(self, method, url, timeout=None, **kwargs):
+        """Open a streamed request for a large download, so the body is not held in memory.
 
         Usage:
-            async with connection._stream('GET', url) as resp:
+            async with connection._stream('GET', url, params=...) as resp:
                 async for chunk in resp.aiter_bytes():
                     ...
+
+        Re-authenticates once on an expired token. Raises ClientError / ServerError
+        for an error status, like _get. Does not retry on its own: callers wrap it.
         """
         url = self._build_url(url)
         if timeout is None:
             timeout = self.timeout
-        return self.session.stream(method, url, timeout=timeout)
+        for attempt in range(2):
+            async with self.session.stream(method, url, timeout=timeout, **kwargs) as resp:
+                if resp.status_code == 401 and attempt == 0:
+                    pass  # close this response, re-authenticate below, then try again
+                else:
+                    if resp.status_code >= 400:
+                        await resp.aread()  # load the (small) error body so raise_errors can quote it
+                    raise_errors(resp)
+                    yield resp
+                    return
+            await self.__authenticate()
 
     # ------------------------------------------------------------------
     # Convenience
