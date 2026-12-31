@@ -146,9 +146,17 @@ class TestApplicationReadCoverage:
         monkeypatch.chdir(tmp_path)
         try:
             filename = apps[0].download_model()
-        except (cogniac.ClientError, KeyError):
-            pytest.skip("no downloadable model package for this application")
+        except (KeyError, AttributeError):
+            pytest.skip("no active model for this application")
+        except cogniac.ClientError as exc:
+            # Skip only "no package here" / "not permitted". A 400 means the SDK sent
+            # a bad request (as when the filename went in the GET body) and must fail.
+            if exc.status_code in (403, 404):
+                pytest.skip("no downloadable model package for this application")
+            raise
         assert filename and (tmp_path / filename).exists()
+        assert (tmp_path / filename).stat().st_size > 0
+        assert not (tmp_path / (filename + ".part")).exists()
 
 
 @requires_live

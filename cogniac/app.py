@@ -4,6 +4,8 @@ CogniacApplication Object Client
 Copyright (C) 2016 Cogniac Corporation
 """
 
+import os
+
 from .common import retry, stop_after_attempt, wait_exponential, retry_if_exception, server_error
 from .common import EVALUATE_TIMEOUT, server_error_not_gateway_timeout
 
@@ -406,11 +408,20 @@ class CogniacApplication(object):
         else:
             modelname = model_id.split('/')[-1]
 
-        resp = self._cc._get("/1/applications/%s/ccppkg" % self.application_id, json={"ccp_filename": modelname})
-
-        fp = open(modelname, "wb")
-        fp.write(resp.content)
-        fp.close()
+        # The filename goes in the query string: the API does not read a body on this GET.
+        # Stream to a temporary file so a large package is never held in memory and an
+        # interrupted download does not leave a truncated file under the model name.
+        partname = modelname + ".part"
+        try:
+            with self._cc._stream("GET", "/1/applications/%s/ccppkg" % self.application_id,
+                                  params={"ccp_filename": modelname}) as resp:
+                with open(partname, "wb") as fp:
+                    for chunk in resp.iter_bytes(chunk_size=1024 * 1024):
+                        fp.write(chunk)
+            os.replace(partname, modelname)
+        finally:
+            if os.path.exists(partname):
+                os.remove(partname)
         return modelname
 
     ##

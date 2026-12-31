@@ -6,6 +6,7 @@ Copyright (C) 2016 Cogniac Corporation.
 
 """
 
+import contextlib
 import logging
 import os
 import re
@@ -349,6 +350,40 @@ class CogniacConnection(object):
             self.__authenticate()
             raise
         return resp
+
+    @contextlib.contextmanager
+    def _stream(self, method, url, timeout=None, **kwargs):
+        """
+        Open a streamed request for a large download, so the body is not held in memory.
+
+        Usage:
+            with connection._stream('GET', url, params=...) as resp:
+                for chunk in resp.iter_bytes():
+                    ...
+
+        Re-authenticates once on an expired token. Raises ClientError / ServerError
+        for an error status, like _get. Does not retry on its own: callers wrap it.
+        """
+        if not url.startswith("http"):
+            # Prepend /1/ version if no version is specified in the URL (backward compatibility).
+            m = re.search(r'^/\d+(/)?', url)
+            if m is None:
+                url = '/1' + url
+
+            url = self.url_prefix + url
+        if timeout is None:
+            timeout = self.timeout
+        for attempt in range(2):
+            with self.session.stream(method, url, timeout=timeout, **kwargs) as resp:
+                if resp.status_code == 401 and attempt == 0:
+                    pass  # close this response, re-authenticate below, then try again
+                else:
+                    if resp.status_code >= 400:
+                        resp.read()  # load the (small) error body so raise_errors can quote it
+                    raise_errors(resp)
+                    yield resp
+                    return
+            self.__authenticate()
 
     @retry(stop=stop_after_attempt(8), wait=wait_exponential(multiplier=0.5), retry=retry_if_exception(rate_limit_or_credential_error))
     def _post(self, url, timeout=None, **kwargs):

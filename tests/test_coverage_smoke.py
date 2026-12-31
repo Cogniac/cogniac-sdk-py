@@ -207,9 +207,10 @@ def test_gateways_is_deprecated_alias_of_edgeflows():
 def test_get_routes_through_request_to_support_a_body():
     # Regression: httpx's Client.get() rejects a request body, so _get routes
     # every GET through .request("GET", ...) (matching _delete). This keeps
-    # body-bearing GETs like the model-package fetch (download_model -> GET
-    # /ccppkg) working. The fake exposes only request(), so any regression back
-    # to .get() raises AttributeError loudly.
+    # body-bearing GETs from other callers (e.g. cogtrain) working. (The model
+    # package fetch, download_model -> GET /ccppkg, sends its filename as a query
+    # parameter instead; see tests/test_download_model.py.) The fake exposes only
+    # request(), so any regression back to .get() raises AttributeError loudly.
     from cogniac.cogniac import CogniacConnection
 
     class _Resp:
