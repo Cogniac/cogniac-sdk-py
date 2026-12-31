@@ -3022,7 +3022,7 @@ def build_parser():
                   help="Stream the app's models", hidden=hidden)
         _add_verb(sub, 'download', cmd_app_model_download,
                   [_id('application_id', 'Application ID'),
-                   (('--model-id',), {'dest': 'model_id', 'help': 'Specific model ID (default: active model)'})],
+                   (('--model-id',), {'dest': 'model_id', 'help': 'Model package name (default: the active model). The API currently serves only the active model; other models get a 403.'})],
                   help='Download the active model package (.ccp/.ccppkg)', hidden=hidden)
     app_model_parser = apps_sub.add_parser('model', aliases=resource_aliases('model'), help='Application model')
     app_model_sub = app_model_parser.add_subparsers(dest='app_model_command')

@@ -7,7 +7,7 @@ Copyright (C) 2016 Cogniac Corporation
 import json
 
 from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception
-from httpx import ConnectError
+from httpx import ConnectError, ReadError, ReadTimeout, RemoteProtocolError
 
 
 class CredentialError(Exception):
@@ -92,6 +92,15 @@ def server_error(exception):
     if isinstance(exception, (ServerError, ConnectError)):
         return True
     return isinstance(exception, ClientError) and getattr(exception, 'status_code', None) == 429
+
+
+def server_or_transfer_error(exception):
+    """server_error, or a connection that broke while the response body was being read.
+
+    For downloads that write the whole body again on each attempt (download_model),
+    where starting over is safe.
+    """
+    return server_error(exception) or isinstance(exception, (ReadError, ReadTimeout, RemoteProtocolError))
 
 
 # Default request timeout for application evaluate(), the public evaluations route's gateway timeout.

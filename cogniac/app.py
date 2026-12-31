@@ -5,9 +5,10 @@ Copyright (C) 2016 Cogniac Corporation
 """
 
 import os
+import uuid
 
 from .common import retry, stop_after_attempt, wait_exponential, retry_if_exception, server_error
-from .common import EVALUATE_TIMEOUT, server_error_not_gateway_timeout
+from .common import EVALUATE_TIMEOUT, server_error_not_gateway_timeout, server_or_transfer_error
 
 
 class CogniacApplication(object):
@@ -394,11 +395,23 @@ class CogniacApplication(object):
     ##
     #  download_model
     ##
-    @retry(stop=stop_after_attempt(8), wait=wait_exponential(multiplier=0.5), retry=retry_if_exception(server_error))
+    @retry(stop=stop_after_attempt(8), wait=wait_exponential(multiplier=0.5), retry=retry_if_exception(server_or_transfer_error))
     def download_model(self, model_id=None):
         """
-        Download the current active model for this application to a file in the current working directory and
-        return the local filename which will be the same as the model name.
+        Download this application's active model package to a file in the current working
+        directory and return the local filename (the model package name).
+
+        model_id (str):  optional model package name (e.g. "<model>.tgz"; a path or URL
+                         ending in it also works). The API currently serves only the
+                         application's active model package and answers 403 for any
+                         other, so this is mainly useful to name the active model
+                         without looking it up first.
+
+        A connection that breaks mid-download is retried from the start. The package is
+        written to a uniquely named temporary file in the same directory and renamed to
+        the final name only when complete.
+
+        See GET /1/applications/{application_id}/ccp and /ccppkg.
         """
         if model_id is None:
             resp = self._cc._get("/1/applications/%s/ccp" % self.application_id)
@@ -411,11 +424,13 @@ class CogniacApplication(object):
         # The filename goes in the query string: the API does not read a body on this GET.
         # Stream to a temporary file so a large package is never held in memory and an
         # interrupted download does not leave a truncated file under the model name.
-        partname = modelname + ".part"
+        # A unique temporary name, so concurrent downloads of the same model into one
+        # folder do not share (or rename / delete) each other's partial file.
+        partname = "%s.%d.%s.part" % (modelname, os.getpid(), uuid.uuid4().hex[:8])
         try:
             with self._cc._stream("GET", "/1/applications/%s/ccppkg" % self.application_id,
                                   params={"ccp_filename": modelname}) as resp:
-                with open(partname, "wb") as fp:
+                with open(partname, "xb") as fp:
                     for chunk in resp.iter_bytes(chunk_size=1024 * 1024):
                         fp.write(chunk)
             os.replace(partname, modelname)

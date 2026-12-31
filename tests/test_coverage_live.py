@@ -149,14 +149,18 @@ class TestApplicationReadCoverage:
         except (KeyError, AttributeError):
             pytest.skip("no active model for this application")
         except cogniac.ClientError as exc:
-            # Skip only "no package here" / "not permitted". A 400 means the SDK sent
-            # a bad request (as when the filename went in the GET body) and must fail.
+            # Skip only "no package here" / "not permitted". The API refuses a user
+            # outside the tenant's admin group with a 400 that names the admin group;
+            # any other 400 means the SDK sent a bad request (as when the filename went
+            # in the GET body) and must fail.
             if exc.status_code in (403, 404):
                 pytest.skip("no downloadable model package for this application")
+            if exc.status_code == 400 and "admin group" in (exc.message or ""):
+                pytest.skip("credentials are not in the tenant's admin group")
             raise
         assert filename and (tmp_path / filename).exists()
         assert (tmp_path / filename).stat().st_size > 0
-        assert not (tmp_path / (filename + ".part")).exists()
+        assert not list(tmp_path.glob("*.part"))
 
 
 @requires_live
